@@ -66,6 +66,15 @@ suite/test **names**; use `--include` to target files by path/glob.
   - The generator **retains per-instrument state between calls** and returns
     batches of a requested size.
   - It runs in a **Web Worker**; the UI never calls Wasm on the main thread.
+  - Each update carries: `instrument` (symbol), `priceCents`, `tradeQuantity`,
+    `bidCents`, `askCents`, `bidQuantity`, `askQuantity`. The task's JSON is only
+    illustrative — a different transport format (e.g. binary) is fine.
+  - **Prices evolve** from an instrument's previous values, not random on each
+    update.
+  - Every update must be valid: prices **positive**, **bid below ask**, trade
+    quantities **positive**, book quantities **nonnegative**.
+  - Each trade's price is chosen from that update's **bid or ask** (simplified
+    model). No realistic exchange model or order-matching algorithm is required.
 - **Prices are integer cents** (e.g. `10200` = $102.00). Round to a display
   currency only at render time.
 - **Metric calculation happens in the app (TS)**, fed by Wasm updates. Compute:
@@ -129,3 +138,5 @@ or the source-language test framework.
   GitHub Pages) — no manual deploy step, since the live demo must update during
   the interview.
 - Keep development commit history rather than a single final commit.
+- **Provide links to the repo and the live demo** to the interviewers (both must
+  be accessible).

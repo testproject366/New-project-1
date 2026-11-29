@@ -1,0 +1,82 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  # Manual re-deploy trigger (recovery / on-demand during the interview).
+  workflow_dispatch:
+
+permissions:
+  pages: write
+  id-token: write
+  contents: read
+
+# Queue rather than cancel: with `true`, a rapid bad push would cancel a good
+# commit's in-flight deploy and drop it; `false` lets good commits always land.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+
+      # Build the Wasm library only when its source exists. The exact target
+      # (--target web vs bundler) and the artifact copy step into the app's
+      # static assets are finalized when the Wasm/Worker integration lands;
+      # at that point also add a hard check that the .wasm landed in
+      # dist/NewProject1/browser so a broken copy fails the build.
+      - name: Build Wasm library
+        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
+        run: |
+          curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal
+          source "$HOME/.cargo/env"
+          rustup target add wasm32-unknown-unknown
+          cargo install wasm-pack --locked --version 0.13.1
+          wasm-pack build wasm --target web
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build app
+        # Production build -> dist/NewProject1/browser.
+        # base-href must match the site path /<repo-name>/. Derived from the
+        # repo name: if the repo is renamed, Pages redirects the old URL and
+        # this tracks it automatically; update the links in README.md.
+        run: npm run build -- --base-href /${{ github.event.repository.name }}/
+
+      - name: Disable Jekyll on the published site
+        run: echo "" > dist/NewProject1/browser/.nojekyll
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/NewProject1/browser
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
+
+  # Non-gating: a red test must not hold back the live demo (the task's
+  # priority is fast redeploy during the interview), but test results are
+  # still visible on every push.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --watch=false
