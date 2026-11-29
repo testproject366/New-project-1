@@ -8,5 +8,5 @@ import { RouterOutlet } from '@angular/router';
   templateUrl: './app.html',
 })
 export class App {
-  protected readonly title = signal('NewProject1');
+  protected readonly title = signal('test auto deploy');
 }
