@@ -1,0 +1,49 @@
+<header class="dashboard-header">
+  <h1>Market dashboard</h1>
+  <div class="status-line">
+    <span class="status-badge" [class.error]="status() === 'error'">
+      {{ status() }}
+    </span>
+    @if (canPause()) { <button (click)="onPause()">Pause</button> }
+    @if (canResume()) { <button (click)="onResume()">Resume</button> }
+  </div>
+</header>
+
+@let err = lastError();
+@if (err) {
+  <div class="error-banner" role="alert">
+    <p><strong>Producer error:</strong> {{ err.message }}</p>
+    <button (click)="onRetry()">Retry</button>
+  </div>
+}
+
+@if (status() === 'initializing' || status() === 'idle') {
+  <p class="muted">Waiting for data…</p>
+}
+
+<table class="metrics-table" aria-label="Instrument metrics">
+  <thead>
+    <tr>
+      <th scope="col">Symbol</th>
+      <th scope="col">Last traded price</th>
+      <th scope="col">Bid–ask spread</th>
+      <th scope="col">Trading volume</th>
+      <th scope="col">VWAP</th>
+      <th scope="col">Order-book imbalance</th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (row of rows(); track row.symbol) {
+      <tr>
+        <td class="symbol">{{ row.symbol }}</td>
+        <td>{{ formatCents(row.lastPriceCents) }}</td>
+        <td>{{ formatCents(row.spreadCents) }}</td>
+        <td>{{ row.volume }}</td>
+        <td>{{ formatCents(row.vwapCents) }}</td>
+        <td>{{ formatImbalance(row.imbalance) }}</td>
+      </tr>
+    } @empty {
+      <tr><td colspan="6" class="muted">No instruments yet</td></tr>
+    }
+  </tbody>
+</table>

@@ -130,6 +130,25 @@ Fixed decisions this plan makes (recorded so Parts 4/5 can rely on them):
    with a fixed locale; it is the least-surprising way to get `$102.00` and
    thousands separators without a library. Deterministic in jsdom/Node
    (full ICU is bundled with Node 13+ and all modern browsers).
+6. **Eager-construct `DashboardMetricsService` in the `App` root component
+   (alongside the auto-start).** The original `App` sketch above injected
+   only `MarketProducerService`. `DashboardMetricsService` is
+   `providedIn: 'root'` but constructed **lazily** on first `inject()` —
+   if it were left to construct only when the dashboard first renders,
+   every batch emitted before that moment would be dropped forever:
+   `batches()` is a bare **no-replay** `Subject` (Part 2 documents this at
+   the `batches()` call site), and on a direct deep-link to `/#/settings`
+   the dashboard component is never mounted at all. Dropped batches
+   violate "every generated trade must contribute to volume and VWAP" and
+   "navigation must preserve the active run". Injecting the service in
+   `App` (as a field initializer, so its constructor — the `batches()`
+   subscription and the 100 ms paint timer — runs at bootstrap, before the
+   `startWithDefaults()` call in the constructor body) closes the hole on
+   every route. Ordering is safe: field initializers run before the
+   constructor body, and the first batch is async (wasm load + worker
+   init), so it physically cannot arrive before the subscription exists.
+   **Parts 4/5: keep this inject** — reverting to dashboard-only
+   construction reintroduces the lost-trades hole.
 
 Current state (verified):
 
@@ -482,13 +501,18 @@ import { DashboardMetricsService } from '../metrics/dashboard-metrics.service';
   selector: 'app-dashboard',
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css',
-  changeDetectionStrategy: ChangeDetectionStrategy.OnPush,
+  // OnPush is the default in this Angular version; stated explicitly using
+  // this version's `changeDetection` metadata key (not
+  // `changeDetectionStrategy`).
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DashboardComponent {
   private readonly metricsService = inject(DashboardMetricsService);
   readonly producer = this.metricsService.producer;
-  readonly metrics = this.metricsService.metrics;
-  readonly symbols = this.metricsService.symbols;
+  // private: the template reads only rows()/status()/lastError(); the raw
+  // signals feed the rows computed alone (see review of this plan).
+  private readonly metrics = this.metricsService.metrics;
+  private readonly symbols = this.metricsService.symbols;
   readonly status = this.producer.status;
   readonly lastError = this.producer.lastError;
 
@@ -571,7 +595,8 @@ Template (`dashboard.html`):
   </div>
 </header>
 
-@if (lastError() as err) {
+@let err = lastError();
+@if (err) {
   <div class="error-banner" role="alert">
     <p><strong>Producer error:</strong> {{ err.message }}</p>
     <button (click)="onRetry()">Retry</button>
@@ -693,6 +718,9 @@ import { MarketProducerService } from './producer/market-producer.service';
 })
 export class App {
   private readonly producer = inject(MarketProducerService);
+  // ALSO: `private readonly metrics = inject(DashboardMetricsService);`
+  // — eager construction so the batches() subscription starts at bootstrap
+  // (see Fixed decision 6: no-replay Subject + settings deep-link).
 
   /**
    * AUTO-START (fixed decision): exactly once per app session, with the
@@ -876,10 +904,11 @@ describe('App shell', () => {
     const producer = TestBed.inject(MarketProducerService);
     let startCalls = 0;
     const realStart = producer.startWithDefaults.bind(producer);
-    // callFake delegates to the real method so status actually moves out
-    // of 'idle' (needed for the guard no-op below), while the counter
-    // records each call.
-    spyOn(producer, 'startWithDefaults').and.callFake(() => {
+    // mockImplementation delegates to the real method so status actually
+    // moves out of 'idle' (needed for the guard no-op below), while the
+    // counter records each call. (Vitest globals: vi.spyOn, not Jasmine's
+    // spyOn — this repo runs Vitest via @angular/build:unit-test.)
+    vi.spyOn(producer, 'startWithDefaults').mockImplementation(() => {
       startCalls += 1;
       return realStart();
     });
@@ -1085,7 +1114,13 @@ class FakeProducer {
   private _currentRunId = 1;
   get currentRunId(): number | null { return this._currentRunId; }
   private readonly subject = new Subject<BatchEvent>();
-  batches(): Observable<BatchEvent> { return this.subject.asObservable(); }
+  // Mirrors the real service's stale-run guard (batches() filters to the
+  // current run id) — without it, test 5 (stale batch) is vacuous: the
+  // aggregator's own run-id keying would mask the guard's absence.
+  batches(): Observable<BatchEvent> {
+    return this.subject.asObservable().pipe(
+      filter((b) => b.runId === this._currentRunId));
+  }
   pause() {} resume() {} stop() {} retry() {}
   startWithDefaults(): number { return this.start(); }
   start(): number {
