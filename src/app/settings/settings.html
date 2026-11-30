@@ -1,0 +1,95 @@
+<h1>Data-producer settings</h1>
+<p class="muted">
+  Changes take effect only after you press Apply. Until then the active run keeps its current
+  settings.
+</p>
+
+<!-- What is actually running (the visible "no live-edit" proof).
+     appliedSettings() is a method → re-read per template pass, so this
+     line tracks the ACTIVE run while the form fields do not. -->
+@let s = appliedSettings();
+@if (s) {
+  <p class="applied">
+    Active run: {{ s.instrumentCount }} instruments, {{ s.updatesPerBatch }} updates / batch every
+    {{ s.batchIntervalMs }} ms
+  </p>
+}
+
+<form [formGroup]="form" (ngSubmit)="onApply()" class="settings-form">
+  <div class="field">
+    <label for="instrumentCount">Instrument count</label>
+    <input
+      id="instrumentCount"
+      type="number"
+      step="1"
+      inputmode="numeric"
+      formControlName="instrumentCount"
+      [class.invalid]="instrumentCount.invalid && instrumentCount.touched"
+    />
+    <span class="hint">1–{{ RANGES.instrumentCount.max }}</span>
+    @if (instrumentCount.hasError('notInteger')) {
+      <span class="error" role="alert">Must be a whole number.</span>
+    } @else if (instrumentCount.hasError('outOfRange')) {
+      <span class="error" role="alert">
+        Must be between {{ RANGES.instrumentCount.min }} and {{ RANGES.instrumentCount.max }}.
+      </span>
+    }
+  </div>
+
+  <div class="field">
+    <label for="updatesPerBatch">Updates per batch</label>
+    <input
+      id="updatesPerBatch"
+      type="number"
+      step="1"
+      inputmode="numeric"
+      formControlName="updatesPerBatch"
+      [class.invalid]="updatesPerBatch.invalid && updatesPerBatch.touched"
+    />
+    <span class="hint">1–{{ RANGES.updatesPerBatch.max }}</span>
+    @if (updatesPerBatch.hasError('notInteger')) {
+      <span class="error" role="alert">Must be a whole number.</span>
+    } @else if (updatesPerBatch.hasError('outOfRange')) {
+      <span class="error" role="alert">
+        Must be between {{ RANGES.updatesPerBatch.min }} and {{ RANGES.updatesPerBatch.max }}.
+      </span>
+    }
+  </div>
+
+  <div class="field">
+    <label for="batchIntervalMs">Batch interval (ms)</label>
+    <input
+      id="batchIntervalMs"
+      type="number"
+      step="1"
+      inputmode="numeric"
+      formControlName="batchIntervalMs"
+      [class.invalid]="batchIntervalMs.invalid && batchIntervalMs.touched"
+    />
+    <span class="hint">{{ RANGES.batchIntervalMs.min }}–{{ RANGES.batchIntervalMs.max }}</span>
+    @if (batchIntervalMs.hasError('notInteger')) {
+      <span class="error" role="alert">Must be a whole number.</span>
+    } @else if (batchIntervalMs.hasError('outOfRange')) {
+      <span class="error" role="alert">
+        Must be between {{ RANGES.batchIntervalMs.min }} and {{ RANGES.batchIntervalMs.max }}.
+      </span>
+    }
+  </div>
+
+  <div class="actions">
+    <button type="submit" [disabled]="form.invalid">Apply</button>
+    @if (startError) {
+      <span class="error" role="alert">Could not start the run: {{ startError }}</span>
+    }
+  </div>
+</form>
+
+<!-- Minimal status indicator (decision 5): same two signals as the
+     dashboard's header. No Pause/Resume here. -->
+<div class="status-line">
+  <span class="status-badge" [class.error]="status() === 'error'">{{ status() }}</span>
+</div>
+@let err = lastError();
+@if (err) {
+  <div class="error-banner" role="alert">{{ err.message }}</div>
+}

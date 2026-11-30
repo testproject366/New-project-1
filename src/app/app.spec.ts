@@ -2,10 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, RouterLink, RouterOutlet, provideRouter } from '@angular/router';
 import { App } from './app';
 import { routes } from './app.routes';
-import {
-  MarketProducerService,
-  PRODUCER_WORKER_FACTORY,
-} from './producer/market-producer.service';
+import { MarketProducerService, PRODUCER_WORKER_FACTORY } from './producer/market-producer.service';
 
 // Never emits; satisfies the service's Worker surface. Shared by every
 // case in this file (declared before the describe so beforeEach can use
@@ -45,10 +42,7 @@ describe('App shell', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const links = fixture.nativeElement.querySelectorAll('nav a') as NodeListOf<Element>;
-    expect(Array.from(links).map((a) => a.textContent?.trim())).toEqual([
-      'Dashboard',
-      'Settings',
-    ]);
+    expect(Array.from(links).map((a) => a.textContent?.trim())).toEqual(['Dashboard', 'Settings']);
   });
 
   it('3. routes / to the dashboard page', async () => {
@@ -59,12 +53,12 @@ describe('App shell', () => {
     expect(fixture.nativeElement.querySelector('app-dashboard')).toBeTruthy();
   });
 
-  it('4. routes /settings to the placeholder page', async () => {
+  it('4. routes /settings to the settings page', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await router.navigateByUrl('/settings');
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('app-settings-placeholder')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-settings')).toBeTruthy();
   });
 
   it('5. auto-start fires startWithDefaults() exactly once, across App re-creations (same injector)', () => {

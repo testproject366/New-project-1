@@ -31,6 +31,16 @@ export const DEFAULT_PRODUCER_SETTINGS: ProducerSettings = {
   batchIntervalMs: 500,
 };
 
+/** Valid ranges for each producer setting (integers, inclusive).
+ *  Part 4's form validator and Part 2's start() validation both express
+ *  the same contract; keep the two in sync if the task's ranges ever
+ *  change. */
+export const SETTINGS_RANGES = {
+  instrumentCount: { min: 1, max: 50 },
+  updatesPerBatch: { min: 1, max: 1000 },
+  batchIntervalMs: { min: 50, max: 2000 },
+} as const;
+
 export type ProducerStatus =
   | 'idle' // no run yet
   | 'initializing' // worker created / wasm loading, start requested
