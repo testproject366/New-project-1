@@ -298,6 +298,50 @@ describe('MarketProducerService', () => {
     expect(service.lastError()?.message).toContain('boom');
   });
 
+  it('a crashed worker is terminated and replaced on the next start (worker-crashed recovery)', () => {
+    // Each factory call yields a DISTINCT worker so a re-start after a crash
+    // must create a fresh one rather than reuse the dead worker. Each worker
+    // emits `ready` when it receives its `start` (happy path).
+    const workers: FakeWorker[] = [];
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: PRODUCER_WORKER_FACTORY,
+          useValue: () => {
+            const w = new FakeWorker();
+            w.onCommand = (cmd, f) => {
+              if (cmd.type === 'start') f.emitReady();
+            };
+            workers.push(w);
+            return w;
+          },
+        },
+      ],
+    });
+    const service = TestBed.inject(MarketProducerService);
+
+    // run 1 comes up, then the worker crashes.
+    service.start(VALID);
+    const dead = workers[0];
+    expect(service.status()).toBe('running');
+    dead.crash('oom');
+    expect(service.lastError()?.kind).toBe('worker-crashed');
+
+    // a new start must NOT post to the dead worker — a postMessage to a dead
+    // worker is a no-op, so the run would hang in 'initializing' until the
+    // watchdog mislabels it. Instead the corpse is terminated and a fresh
+    // worker is created.
+    const run2 = service.start(VALID);
+    expect(dead.terminated).toBe(true); // the crashed worker was cleaned up
+    expect(workers.length).toBe(2); // a new worker was created
+    const fresh = workers[1];
+    expect(run2).toBe(2);
+    // the new start command reached the fresh worker, not the dead one
+    expect(fresh.commands.some((c) => c.type === 'start')).toBe(true);
+    expect(dead.commands.filter((c) => c.type === 'start').length).toBe(1); // only run 1
+    expect(service.status()).toBe('running');
+  });
+
   it('settings validation: invalid settings throw synchronously; valid pass unchanged', () => {
     const { service, fake } = setup();
 

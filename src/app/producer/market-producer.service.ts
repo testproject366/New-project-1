@@ -11,6 +11,7 @@ import { filter, type Observable } from 'rxjs';
 import {
   DEFAULT_PRODUCER_SETTINGS,
   INIT_WATCHDOG_MS,
+  SETTINGS_RANGES,
   UPDATE_FIELDS,
   type BatchEvent,
   type ProducerError,
@@ -67,11 +68,13 @@ export class MarketProducerService implements OnDestroy {
   readonly lastError: WritableSignal<ProducerError | null> = signal<ProducerError | null>(null);
 
   /**
-   * Latest batch for the CURRENT run, or null. Consumers (Part 3) fold each
-   * batch into running aggregates. Because the service updates this signal
-   * synchronously per batch and Angular signals are synchronous, every
-   * batch is delivered exactly once in order — no history buffer needed
-   * (task: do not retain full event history).
+   * Latest batch for the CURRENT run, or null (before the first batch and
+   * after start/stop/destroy). This is a synchronous "current value" accessor
+   * — NOT the delivery path. The metrics service folds batches via the
+   * batches() push subscription, not by polling this signal; it is kept so the
+   * current batch is inspectable (UI/tests) and stays consistent with what the
+   * stream most recently emitted. No history is retained (task: do not retain
+   * the full event history).
    */
   readonly latestBatch: WritableSignal<BatchEvent | null> = signal<BatchEvent | null>(null);
 
@@ -91,11 +94,10 @@ export class MarketProducerService implements OnDestroy {
    * when the service is destroyed. The runId guard is inside this method,
    * so a consumer never sees stale-run batches.
    *
-   * No replay (intended): this is a bare Subject view, so a subscriber
-   * joining after a batch was emitted does NOT receive that batch. Part 3
-   * must not expect catch-up; "is there a new batch to fold" is answered
-   * by the latestBatch signal (read on subscribe) plus each batch emitted
-   * while subscribed.
+   * No replay (intended): this is a bare Subject view, so a subscriber joining
+   * after a batch was emitted does NOT receive that batch. A long-lived consumer
+   * (the metrics service) subscribes eagerly at construction, so it misses no
+   * batch in practice; it does NOT read latestBatch for catch-up.
    */
   batches(): Observable<BatchEvent> {
     return this.batchSubject.asObservable().pipe(filter((b) => b.runId === this.currentRunId));
@@ -114,6 +116,15 @@ export class MarketProducerService implements OnDestroy {
    */
   start(settings: ProducerSettings): number {
     this.validateSettings(settings);
+
+    // A crashed worker is dead: postMessage to it is a no-op, so the new run
+    // would sit in 'initializing' until the watchdog mislabels it as
+    // wasm-instantiate-failed. Terminate the corpse so ensureWorker creates a
+    // fresh one (task: clean up producer resources when they are replaced).
+    if (this.lastError()?.kind === 'worker-crashed') {
+      this.worker?.terminate();
+      this.worker = null;
+    }
 
     // One worker, lazily: created on the first start only. Navigation never
     // re-creates because this service is the root singleton.
@@ -348,26 +359,18 @@ export class MarketProducerService implements OnDestroy {
   /** Defense in depth at the protocol boundary (the settings form validates
    * too; a bad value must not reach wasm). No clamping: a silently-clamped
    * value would diverge from what the form displayed. Throws RangeError
-   * synchronously. */
+   * synchronously. Ranges come from SETTINGS_RANGES (single source of truth)
+   * so the form and the producer cannot drift. */
   private validateSettings(s: ProducerSettings): void {
-    if (!Number.isInteger(s.instrumentCount) || s.instrumentCount < 1 || s.instrumentCount > 50) {
-      throw new RangeError(
-        `invalid settings: instrumentCount must be an integer in 1..50 (got ${s.instrumentCount})`,
-      );
-    }
-    if (!Number.isInteger(s.updatesPerBatch) || s.updatesPerBatch < 1 || s.updatesPerBatch > 1000) {
-      throw new RangeError(
-        `invalid settings: updatesPerBatch must be an integer in 1..1000 (got ${s.updatesPerBatch})`,
-      );
-    }
-    if (
-      !Number.isInteger(s.batchIntervalMs) ||
-      s.batchIntervalMs < 50 ||
-      s.batchIntervalMs > 2000
-    ) {
-      throw new RangeError(
-        `invalid settings: batchIntervalMs must be an integer in 50..2000 (got ${s.batchIntervalMs})`,
-      );
+    const keys = Object.keys(SETTINGS_RANGES) as Array<keyof typeof SETTINGS_RANGES>;
+    for (const key of keys) {
+      const value = s[key];
+      const { min, max } = SETTINGS_RANGES[key];
+      if (!Number.isInteger(value) || value < min || value > max) {
+        throw new RangeError(
+          `invalid settings: ${key} must be an integer in ${min}..${max} (got ${value})`,
+        );
+      }
     }
   }
 }

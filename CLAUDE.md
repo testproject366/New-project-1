@@ -39,7 +39,9 @@ suite/test **names**; use `--include` to target files by path/glob.
 
 ## Stack
 
-- Angular 22, TypeScript (strict, `isolatedModules`, target ES2022)
+- Angular 22, TypeScript (strict-family flags like `noImplicitReturns` /
+  `noImplicitOverride` — not the blanket `strict` flag, see `tsconfig.json`,
+  `isolatedModules`, target ES2022)
 - Testing: **Vitest** (via `@angular/build:unit-test`)
 - Formatting: **Prettier** — 100-col width, single quotes; HTML uses the `angular` parser
 - Package manager: npm
