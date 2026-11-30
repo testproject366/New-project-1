@@ -49,6 +49,19 @@ jobs:
           source "$HOME/.cargo/env"
           cargo test --manifest-path wasm/Cargo.toml --release
 
+      - name: Upload Cargo.lock
+        # CI generates wasm/Cargo.lock (there is no local Rust toolchain).
+        # The lockfile is committed so all future builds are pinned to these
+        # exact dependency versions (reproducible CI, no rand version churn).
+        # If the committed lockfile ever goes stale, a fresh push of this
+        # artifact replaces it and we re-commit from the workflow run.
+        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-cargo-lock
+          path: wasm/Cargo.lock
+          if-no-files-found: error
+
       - name: Build Wasm library
         if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
         run: |
