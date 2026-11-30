@@ -38,8 +38,15 @@ pub fn validate_batch_size(n: u32) -> Result<(), &'static str> {
 /// the same instrument: one walk step `h = max(1, mid / 200)` on each side.
 /// (Tests use this, plus the half-spread delta, to bound consecutive
 /// bid/ask differences — see test 3.)
+/// Written with `if` (not `.max`) because `Ord::max` is not yet const-stable
+/// on the toolchain CI uses.
 pub const fn max_mid_step(mid_cents: i32) -> i32 {
-    (mid_cents / 200).max(1)
+    let step = mid_cents / 200;
+    if step < 1 {
+        1
+    } else {
+        step
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -97,7 +104,7 @@ impl MarketGenerator {
     /// in memory; caller reads as Int32Array on x86/ARM, both little-endian).
     pub fn generate_into(&mut self, batch_size: usize, out: &mut [i32]) {
         assert_eq!(out.len(), batch_size * UPDATE_SIZE);
-        for chunk in out.chunks_exact(UPDATE_SIZE) {
+        for chunk in out.chunks_exact_mut(UPDATE_SIZE) {
             let update = self.next_update();
             chunk.copy_from_slice(&update);
         }
@@ -169,7 +176,7 @@ pub fn create_generator(seed: u64, instrument_count: u32) -> Result<(), JsValue>
         // immediately); no handle to track.
         *g.borrow_mut() = Some(new_gen);
         Ok(())
-    });
+    })
 }
 
 #[wasm_bindgen(js_name = "getSymbols")]
@@ -236,7 +243,7 @@ mod tests {
         assert_eq!(out.len(), BATCH * UPDATE_SIZE);
         for update in out.chunks_exact(UPDATE_SIZE) {
             let [sym, price, qty, bid, ask, bid_qty, ask_qty] = *update;
-            assert!((0..N).contains(&sym));
+            assert!((0..N as i32).contains(&sym));
             assert!(price > 0 && bid > 0 && ask > 0);
             assert!(bid < ask);
             assert!(qty > 0);
