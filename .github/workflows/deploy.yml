@@ -3,7 +3,7 @@ name: deploy
 on:
   push:
     branches: [main]
-  # Manual re-deploy trigger (recovery / on-demand during the interview).
+  # Manual re-deploy trigger (recovery / on-demand).
   workflow_dispatch:
 
 permissions:
@@ -11,29 +11,55 @@ permissions:
   id-token: write
   contents: read
 
-# Queue rather than cancel: with `true`, a rapid bad push would cancel a good
-# commit's in-flight deploy and drop it; `false` lets good commits always land.
+# Queue rather than cancel: with `true`, a rapid bad push would cancel a
+# good commit's in-flight deploy and drop it; `false` lets good commits
+# always land.
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  # GATE: runs the test suites. The deploy job only runs if this passes,
+  # so a broken app or generator can never reach the live demo; the last
+  # good deployment stays live in the meantime.
+  test:
     runs-on: ubuntu-latest
-    environment: github-pages
     steps:
       - uses: actions/checkout@v4
 
-      # Wasm pipeline (only when wasm/ exists): test -> build -> copy the 3
-      # artifact files into public/wasm/ (gitignored, materialized by CI).
-      - name: Cache Rust toolchain + wasm-pack
+      # Rust toolchain for cargo test. The test job needs cargo but NOT
+      # wasm-pack (it never builds the .wasm) — each GH Actions job
+      # installs its own toolchain; the two jobs are independent.
+      - name: Setup Rust toolchain (cargo only, no wasm-pack)
         if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
-        uses: actions/cache@v4
+        run: |
+          curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal
+          source "$HOME/.cargo/env"
+          rustup target add wasm32-unknown-unknown
+
+      - name: Wasm unit tests (cargo test)
+        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
+        run: |
+          source "$HOME/.cargo/env"
+          cargo test --manifest-path wasm/Cargo.toml --release
+
+      - uses: actions/setup-node@v4
         with:
-          path: |
-            ~/.cargo
-            ~/.rustup
-          key: rust-${{ runner.os }}-wasm32-wasmpack-0.13.1
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit tests (Vitest)
+        run: npm test -- --watch=false
+
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment: github-pages
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Setup Rust + wasm-pack
         if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
@@ -43,24 +69,11 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo install wasm-pack --locked --version 0.13.1
 
-      - name: Run Wasm unit tests (cargo test)
+      - name: Wasm unit tests (cargo test)
         if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
         run: |
           source "$HOME/.cargo/env"
           cargo test --manifest-path wasm/Cargo.toml --release
-
-      - name: Upload Cargo.lock
-        # CI generates wasm/Cargo.lock (there is no local Rust toolchain).
-        # The lockfile is committed so all future builds are pinned to these
-        # exact dependency versions (reproducible CI, no rand version churn).
-        # If the committed lockfile ever goes stale, a fresh push of this
-        # artifact replaces it and we re-commit from the workflow run.
-        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: wasm-cargo-lock
-          path: wasm/Cargo.lock
-          if-no-files-found: error
 
       - name: Build Wasm library
         if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
@@ -89,9 +102,10 @@ jobs:
 
       - name: Build app
         # Production build -> dist/NewProject1/browser.
-        # base-href must match the site path /<repo-name>/. Derived from the
-        # repo name: if the repo is renamed, Pages redirects the old URL and
-        # this tracks it automatically; update the links in README.md.
+        # base-href must match the site path /<repo-name>/. Derived from
+        # the repo name: if the repo is renamed, Pages redirects the old
+        # URL and this tracks it automatically; update the links in
+        # README.md.
         run: npm run build -- --base-href /${{ github.event.repository.name }}/
 
       - name: Verify Wasm artifact reached dist
@@ -114,17 +128,3 @@ jobs:
 
       - name: Deploy to GitHub Pages
         uses: actions/deploy-pages@v4
-
-  # Non-gating: a red test must not hold back the live demo (the task's
-  # priority is fast redeploy during the interview), but test results are
-  # still visible on every push.
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test -- --watch=false
