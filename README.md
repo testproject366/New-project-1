@@ -15,9 +15,19 @@ renders per-instrument metrics.
 
 ```bash
 npm install
-# Once the wasm/ directory exists:
-wasm-pack build wasm --target web
+# Production build (the .wasm is built in CI and copied into public/wasm/
+# automatically — you do not need a Rust toolchain to build the app):
 npm run build          # production build -> dist/NewProject1/browser
+```
+
+Regenerating the Wasm library (only if you have Rust + wasm-pack locally;
+CI does this on every push, and the `.wasm` is never committed):
+
+```bash
+cargo test --manifest-path wasm/Cargo.toml --release
+wasm-pack build wasm --target web --release
+cp wasm/pkg/market_wasm_bg.wasm wasm/pkg/market_wasm.js \
+   wasm/pkg/market_wasm.d.ts public/wasm/   # public/wasm/ is gitignored
 ```
 
 ## Run

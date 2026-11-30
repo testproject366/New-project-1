@@ -24,19 +24,47 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Build the Wasm library only when its source exists. The exact target
-      # (--target web vs bundler) and the artifact copy step into the app's
-      # static assets are finalized when the Wasm/Worker integration lands;
-      # at that point also add a hard check that the .wasm landed in
-      # dist/NewProject1/browser so a broken copy fails the build.
-      - name: Build Wasm library
+      # Wasm pipeline (only when wasm/ exists): test -> build -> copy the 3
+      # artifact files into public/wasm/ (gitignored, materialized by CI).
+      - name: Cache Rust toolchain + wasm-pack
+        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo
+            ~/.rustup
+          key: rust-${{ runner.os }}-wasm32-wasmpack-0.13.1
+
+      - name: Setup Rust + wasm-pack
         if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
         run: |
           curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal
           source "$HOME/.cargo/env"
           rustup target add wasm32-unknown-unknown
           cargo install wasm-pack --locked --version 0.13.1
-          wasm-pack build wasm --target web
+
+      - name: Run Wasm unit tests (cargo test)
+        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
+        run: |
+          source "$HOME/.cargo/env"
+          cargo test --manifest-path wasm/Cargo.toml --release
+
+      - name: Build Wasm library
+        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
+        run: |
+          source "$HOME/.cargo/env"
+          wasm-pack build wasm --target web --release
+          ls -la wasm/pkg
+
+      - name: Copy Wasm artifact into app static assets
+        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
+        run: |
+          rm -rf public/wasm
+          mkdir -p public/wasm
+          cp wasm/pkg/market_wasm_bg.wasm public/wasm/
+          cp wasm/pkg/market_wasm.js public/wasm/
+          cp wasm/pkg/market_wasm.d.ts public/wasm/
+          ls -la public/wasm
 
       - uses: actions/setup-node@v4
         with:
@@ -52,6 +80,13 @@ jobs:
         # repo name: if the repo is renamed, Pages redirects the old URL and
         # this tracks it automatically; update the links in README.md.
         run: npm run build -- --base-href /${{ github.event.repository.name }}/
+
+      - name: Verify Wasm artifact reached dist
+        if: ${{ hashFiles('wasm/Cargo.toml') != '' }}
+        run: |
+          test -s dist/NewProject1/browser/wasm/market_wasm_bg.wasm
+          test -s dist/NewProject1/browser/wasm/market_wasm.js
+          echo "Wasm artifact present in dist/NewProject1/browser/wasm"
 
       - name: Disable Jekyll on the published site
         run: echo "" > dist/NewProject1/browser/.nojekyll

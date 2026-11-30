@@ -24,8 +24,11 @@ npm test -- --include=<pathOrGlob> # run a single test FILE (or a glob of files)
 npm test -- --watch=false          # one-shot run (disable watch)
 ng generate component <name>       # scaffold a component
 
-# Wasm lib (once wasm/ exists) — regenerate the .wasm artifact:
-wasm-pack build wasm --target web --out-dir wasm/pkg
+# Wasm lib — the .wasm is built in CI (no local Rust toolchain needed).
+# If Rust is ever available locally, a rebuild is:
+wasm-pack build wasm --target web --release
+# ...then copy the 3 artifact files (gitignored) into the app assets:
+#   cp wasm/pkg/market_wasm_bg.wasm wasm/pkg/market_wasm.js wasm/pkg/market_wasm.d.ts public/wasm/
 ```
 
 `filter`, `watch`, `coverage`, `include`, `listTests`, … are declared builder
@@ -42,19 +45,25 @@ suite/test **names**; use `--include` to target files by path/glob.
 - Package manager: npm
 - **Wasm**: language/toolchain is **Rust + `wasm-pack`** (decided). The generator
   is written in Rust and compiled to a `.wasm` module.
-  - Build the Wasm lib with `wasm-pack build --target web` (or `--target bundler`
-    if the Angular/Vite pipeline needs it); the package must expose a
-    TypeScript-friendly JS binding (`bg/*.js` glue + `.d.ts`).
-  - Ship the compiled `.wasm` (and its glue JS) as a static asset to the Angular
-    app — add it under `public/` (or `src/assets/`) so it's served and fetched by
-    the Worker, not imported by the bundler. See `angular.json` `assets`.
-  - Keep Wasm source under a top-level `wasm/` dir (e.g. `wasm/src/lib.rs`) with
-    its own `Cargo.toml`; the compiled output is a generated artifact — record
-    how to (re)generate it in the README.
+  - Build the Wasm lib with `wasm-pack build wasm --target web` (see `wasm/`).
+    `crate-type = ["cdylib", "rlib"]`; the package emits `market_wasm_bg.wasm`
+    + `market_wasm.js` + `.d.ts`.
+  - **The compiled `.wasm` is NOT committed — CI builds it.** Git holds only the
+    Rust sources (`wasm/src/lib.rs`, `wasm/Cargo.toml`, `wasm/Cargo.lock`).
+    `.gitignore` excludes `/wasm/target`, `/wasm/pkg`, `/public/wasm/`.
+    `.github/workflows/deploy.yml` runs `cargo test` → `wasm-pack build` →
+    copies the 3 files into `public/wasm/` before `ng build`, then hard-checks
+    they reached `dist/.../browser/wasm/`. There is no local Rust toolchain on
+    the dev machine; all Rust runs in CI.
+  - The Worker fetches the artifact at runtime (`public/wasm/` is served as a
+    static asset, not imported by the bundler). See `angular.json` `assets`.
+  - Keep Wasm source under a top-level `wasm/` dir with its own `Cargo.toml`;
+    record how to (re)generate the artifact in the README (top-level, §8).
   - The randomness and price-generation logic lives **inside this Rust code**
     (see the "not a trivial Wasm call" rule below).
-  - Prereq toolchain: Rust (cargo) + `wasm-pack` + the `wasm32-unknown-unknown`
-    target. Use the `rand` crate inside the Wasm module for the seeded RNG.
+  - Prereq toolchain (CI only): Rust (cargo) + `wasm-pack` +
+    the `wasm32-unknown-unknown` target. Use the `rand` crate inside the Wasm
+    module for the seeded RNG.
 
 ## Architecture & hard constraints
 
