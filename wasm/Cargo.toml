@@ -10,5 +10,14 @@ crate-type = ["cdylib", "rlib"]
 wasm-bindgen = "0.2"
 rand = "0.8"
 
+# getrandom is a transitive dependency of rand 0.8 (via rand_core/std) and
+# refuses to compile for wasm32-unknown-unknown unless its "js" backend is
+# enabled. It is never actually called — the RNG is fully seeded via
+# StdRng::seed_from_u64 (deterministic, no entropy source) — so the backend
+# only needs to compile. Target-scoped: the host `cargo test` dependency
+# graph is unchanged.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
+
 [profile.release]
 opt-level = "s"
