@@ -242,7 +242,15 @@ mod tests {
         let out = gen_updates(42, N, BATCH);
         assert_eq!(out.len(), BATCH * UPDATE_SIZE);
         for update in out.chunks_exact(UPDATE_SIZE) {
-            let [sym, price, qty, bid, ask, bid_qty, ask_qty] = *update;
+            // Indexing (not a slice destructure): `chunks_exact` yields
+            // `&[i32]`, and a fixed-length slice pattern is refutable.
+            let sym = update[0];
+            let price = update[1];
+            let qty = update[2];
+            let bid = update[3];
+            let ask = update[4];
+            let bid_qty = update[5];
+            let ask_qty = update[6];
             assert!((0..N as i32).contains(&sym));
             assert!(price > 0 && bid > 0 && ask > 0);
             assert!(bid < ask);
